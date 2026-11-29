@@ -162,7 +162,7 @@ class Histogram(
      * @throws IllegalArgumentException if [value] is negative.
      *                                  如果 [value] 为负数则抛出异常。
      */
-    fun countAtValue(value: Long): Long {
+    override fun countAtValue(value: Long): Long {
         require(value >= 0L) { "value must be >= 0, was $value" }
         if (value > highestRecordableValue) return 0L
         return counts[countsArrayIndex(value)]
@@ -203,9 +203,11 @@ class Histogram(
         counts[index] += count
         totalCount += count
 
-        if (value > maxValueInternal) maxValueInternal = value
+        if (value > maxValueInternal) {
+            maxValueInternal = value
+        }
         // 先比大小（快速过滤掉绝大多数比 min 大的正常数值）
-        if (value < minNonZeroValueInternal && value != 0L) {
+        if (value < minNonZeroValueInternal && value > unitMagnitudeMask) {
             minNonZeroValueInternal = value
         }
     }
@@ -284,9 +286,13 @@ class Histogram(
                 counts[i] += other.countAtIndex(i)
             }
             totalCount += other.totalCount
-            if (other.maxValue > maxValueInternal) maxValueInternal = other.maxValue
+            if (other.maxValue > maxValueInternal) {
+                maxValueInternal = other.maxValue
+            }
             val otherMin = other.minNonZeroValue
-            if (otherMin < minNonZeroValueInternal) minNonZeroValueInternal = otherMin
+            if (otherMin < minNonZeroValueInternal && otherMin > unitMagnitudeMask) {
+                minNonZeroValueInternal = otherMin
+            }
 
             return
         }
@@ -310,8 +316,12 @@ class Histogram(
         val index = countsArrayIndex(value)
         counts[index] += count
         totalCount += count
-        if (value > maxValueInternal) maxValueInternal = value
-        if (value != 0L && value < minNonZeroValueInternal) minNonZeroValueInternal = value
+        if (value > maxValueInternal) {
+            maxValueInternal = value
+        }
+        if (value < minNonZeroValueInternal && value > unitMagnitudeMask) {
+            minNonZeroValueInternal = value
+        }
     }
 
     /**

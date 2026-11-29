@@ -82,6 +82,16 @@ interface HistogramSnapshot {
     fun countAtIndex(index: Int): Long
 
     /**
+     * Get the count of record values equivalent to [value] within the histogram's resolution
+     * Values in `[0,highestRecordableValue]` return the recorded count for the bucket,
+     * Values outside `[0,highestRecordableValue]` return `0L`, and negative values throw an [IllegalArgumentException]
+     *
+     * 获取与 [value] 在直方图分辨率范围内等价的所有已记录值的计数。
+     * `[0,highestRecordableValue]` 范围内的值对应的已记录计数，超过范围的值会返回 `0`，负值抛出 [IllegalArgumentException]
+     */
+    fun countAtValue(value: Long): Long
+
+    /**
      * Get the value at a given percentile.
      *
      * Values outside `[0.0, 100.0]` are clamped to the nearest boundary instead of throwing:

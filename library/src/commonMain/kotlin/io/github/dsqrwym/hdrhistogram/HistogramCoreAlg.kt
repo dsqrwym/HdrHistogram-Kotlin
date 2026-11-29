@@ -56,7 +56,8 @@ abstract class HistogramCoreAlg(
         }
     }
 
-    // 字段设为 internal @PublishedApi 以便 inline 函数直接无阻碍访问，避免生成合成访问器
+    /** 最低可辨识值的位掩码，用于截断低位噪声 */
+    val unitMagnitudeMask: Long = (1L shl unitMagnitude) - 1L
 
     /**
      * 子桶数量的一半即假设子桶总数 N = 2^k 得出 子桶总数的一半就是 N/2 = 2^K / 2

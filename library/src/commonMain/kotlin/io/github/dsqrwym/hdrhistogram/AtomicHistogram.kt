@@ -136,7 +136,7 @@ class AtomicHistogram(
      * @throws IllegalArgumentException if [value] is negative.
      *                                  如果 [value] 为负数则抛出异常。
      */
-    fun countAtValue(value: Long): Long {
+    override fun countAtValue(value: Long): Long {
         require(value >= 0L) { "value must be >= 0, was $value" }
         if (value > highestRecordableValue) return 0L
         return counts.loadAt(countsArrayIndex(value))
@@ -174,7 +174,7 @@ class AtomicHistogram(
             updateMaxValue(value)
         }
         // 乐观判断跳过大部分请求
-        if (value < minNonZeroValueInternal.load() && value != 0L) {
+        if (value < minNonZeroValueInternal.load() && value > unitMagnitudeMask) {
             updateMinNonZeroValue(value)
         }
     }
@@ -274,7 +274,7 @@ class AtomicHistogram(
             totalCountAtomic.addAndFetch(observedOtherTotalCount)
             updateMaxValue(other.maxValue)
             val otherMin = other.minNonZeroValue
-            if (otherMin != Long.MAX_VALUE) {
+            if (otherMin != Long.MAX_VALUE && otherMin > unitMagnitudeMask) {
                 updateMinNonZeroValue(otherMin)
             }
             return
@@ -299,8 +299,12 @@ class AtomicHistogram(
         val index = countsArrayIndex(value)
         counts.addAndFetchAt(index, count)
         totalCountAtomic.addAndFetch(count)
-        if (value > maxValueInternal.load()) updateMaxValue(value)
-        if (value != 0L && value < minNonZeroValueInternal.load()) updateMinNonZeroValue(value)
+        if (value > maxValueInternal.load()) {
+            updateMaxValue(value)
+        }
+        if (value < minNonZeroValueInternal.load() && value > unitMagnitudeMask){
+            updateMinNonZeroValue(value)
+        }
     }
 
     /**

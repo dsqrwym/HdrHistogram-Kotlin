@@ -50,6 +50,27 @@ expect class Recorder(
     numberOfSignificantValueDigits: Int = 3
 ) {
     /**
+     * The lowest value that can be discerned (distinguished from 0) by this recorder.
+     *
+     * 此记录器可辨识的最低值（与 0 可区分的最小值）
+     */
+    val lowestDiscernibleValue: Long
+
+    /**
+     * The highest value configured to be tracked by this recorder.
+     *
+     * 此记录器配置的可追踪最高值
+     */
+    val highestTrackableValue: Long
+
+    /**
+     * The number of significant decimal digits maintained by this recorder (0-5)
+     *
+     * 此记录器保持的有效十进制位数精度（0-5）
+     */
+    val numberOfSignificantValueDigits: Int
+
+    /**
      * Record a value in the recorder.
      *
      * This method is thread-safe on concurrent platforms (JVM, Native).
@@ -93,18 +114,48 @@ expect class Recorder(
      * to this method, and reset the recording for the next interval.
      *
      * The caller may optionally pass a previously returned [Histogram] via [histogramToRecycle]
-     * to avoid repeated allocation. The recycled histogram will be reset and filled with the
-     * new interval's data.
+     * to avoid repeated allocation. The recycled histogram must match this recorder's
+     * configuration ([lowestDiscernibleValue], [highestTrackableValue],
+     * [numberOfSignificantValueDigits]); otherwise an [IllegalArgumentException] is thrown
+     * before the current interval is flipped or [histogramToRecycle] is modified.
      *
      * 获取包含自上次调用此方法以来记录的所有值的新区间直方图，并为下一个区间重置记录。
      *
      * 调用者可选择通过 [histogramToRecycle] 传入之前返回的 [Histogram] 以避免重复分配。
-     * 回收的直方图将被重置并填充新区间的数据。
+     * 回收的直方图必须与本记录器的配置（[lowestDiscernibleValue]、[highestTrackableValue]、
+     * [numberOfSignificantValueDigits]）完全一致；否则会在翻转当前区间或修改 [histogramToRecycle]
+     * 之前抛出 [IllegalArgumentException]。
      *
-     * @param histogramToRecycle A previously returned histogram to recycle (optional).
-     *                           要回收的先前返回的直方图（可选）。
+     * @param histogramToRecycle A previously returned histogram with identical configuration to recycle (optional).
+     *                           要回收的、配置完全一致的先前直方图（可选）。
      * @return A histogram containing the value counts accumulated since the last interval.
      *         包含自上次区间以来累积值计数的直方图。
+     * @throws IllegalArgumentException if [histogramToRecycle] does not match this recorder's configuration.
+     *                                  如果 [histogramToRecycle] 的配置与本记录器不一致则抛出异常。
      */
     fun getIntervalHistogram(histogramToRecycle: Histogram? = null): Histogram
+}
+
+/**
+ * 校验用于复用的区间直方图是否与 Recorder 配置完全一致。
+ *
+ * 必须在 `target.reset()` 与相位翻转之前调用，确保配置不匹配时提供强异常安全保证：
+ * 既不清空调用方传入的直方图，也不丢失或破坏 Recorder 当前活跃区间的数据。
+ */
+internal fun validateRecycleHistogram(
+    histogram: Histogram,
+    lowestDiscernibleValue: Long,
+    highestTrackableValue: Long,
+    numberOfSignificantValueDigits: Int
+) {
+    require(
+        histogram.lowestDiscernibleValue == lowestDiscernibleValue &&
+                histogram.highestTrackableValue == highestTrackableValue &&
+                histogram.numberOfSignificantValueDigits == numberOfSignificantValueDigits
+    ) {
+        """
+            histogramToRecycle configuration (${histogram.lowestDiscernibleValue}, ${histogram.highestTrackableValue}, ${histogram.numberOfSignificantValueDigits}) 
+            does not match Recorder configuration ($lowestDiscernibleValue, $highestTrackableValue, $numberOfSignificantValueDigits)"
+            """
+    }
 }

@@ -70,4 +70,45 @@ class EqualsOracleTest {
         assertEquals(java(listOf(5_000L)) == java(listOf(5_004L)), kt(listOf(5_000L)) == kt(listOf(5_004L)))
         assertFalse(kt(listOf(5_000L)) == kt(listOf(5_004L)))
     }
+
+    @Test
+    fun minNonZeroValueMatchesOfficialWhenLowestGreaterThanOne() {
+        val kt = Histogram(1_000L, 1_000_000L, 3)
+        val java = org.HdrHistogram.Histogram(1_000L, 1_000_000L, 3)
+
+        // 仅记录 unit-equivalent to 0 的值（500 <= unitMagnitudeMask = 511）
+        kt.recordValue(500L)
+        java.recordValue(500L)
+        assertEquals(java.minValue, kt.minValue)
+        assertEquals(java.minNonZeroValue, kt.minNonZeroValue)
+        assertEquals(java.maxValue, kt.maxValue)
+        assertEquals(java.hashCode(), kt.hashCode())
+
+        // 再记录一个真实非零值
+        kt.recordValue(2_000L)
+        java.recordValue(2_000L)
+        assertEquals(java.minValue, kt.minValue)
+        assertEquals(java.minNonZeroValue, kt.minNonZeroValue)
+        assertEquals(java.maxValue, kt.maxValue)
+        assertEquals(java.hashCode(), kt.hashCode())
+
+        // 临界边界 511 vs 512
+        val ktBoundary = Histogram(1_000L, 1_000_000L, 3).apply { recordValue(511L); recordValue(512L) }
+        val javaBoundary = org.HdrHistogram.Histogram(1_000L, 1_000_000L, 3).apply { recordValue(511L); recordValue(512L) }
+        assertEquals(javaBoundary.minNonZeroValue, ktBoundary.minNonZeroValue)
+        assertEquals(javaBoundary.hashCode(), ktBoundary.hashCode())
+    }
+
+    @Test
+    fun unitEquivalentZeroEqualityMatchesOfficial() {
+        val ktZero = Histogram(1_000L, 1_000_000L, 3).apply { recordValue(0L); recordValue(2_000L) }
+        val ktSubUnit = Histogram(1_000L, 1_000_000L, 3).apply { recordValue(500L); recordValue(2_000L) }
+        val javaZero = org.HdrHistogram.Histogram(1_000L, 1_000_000L, 3).apply { recordValue(0L); recordValue(2_000L) }
+        val javaSubUnit = org.HdrHistogram.Histogram(1_000L, 1_000_000L, 3).apply { recordValue(500L); recordValue(2_000L) }
+
+        assertEquals(javaZero == javaSubUnit, ktZero == ktSubUnit)
+        assertTrue(ktZero == ktSubUnit)
+        assertEquals(javaZero.hashCode(), ktZero.hashCode())
+        assertEquals(javaSubUnit.hashCode(), ktSubUnit.hashCode())
+    }
 }

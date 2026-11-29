@@ -20,11 +20,11 @@ class CurrentConcurrencyTest {
         val writePerThread = 50_000
         val totalExpectedWrites = (threadCount * writePerThread).toLong()
 
-        val cumulativeHistogram = Histogram(1, 100_00, 3)
+        val cumulativeHistogram = Histogram(1, 100_000, 3)
         var isWritingCompleted = false
 
         val readerJob = launch(Dispatchers.Default) {
-            val recycle = Histogram(1, 100_00, 3)
+            val recycle = Histogram(1, 100_000, 3)
             while (!isWritingCompleted) {
                 delay(10.milliseconds)
                 cumulativeHistogram.add(recorder.getIntervalHistogram(recycle))

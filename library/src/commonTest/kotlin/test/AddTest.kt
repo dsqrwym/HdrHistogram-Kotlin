@@ -126,6 +126,7 @@ class AddTest {
 
         assertEquals(1L, target.totalCount)
         assertEquals(0L, target.minValue)
+        assertEquals(Long.MAX_VALUE, target.minNonZeroValue)
     }
 
     @Test

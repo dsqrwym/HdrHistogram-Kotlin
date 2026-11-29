@@ -7,9 +7,9 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
 @OptIn(ExperimentalAtomicApi::class)
 actual class Recorder actual constructor(
-    val lowestDiscernibleValue: Long,
-    val highestTrackableValue: Long,
-    val numberOfSignificantValueDigits: Int
+    actual val lowestDiscernibleValue: Long,
+    actual val highestTrackableValue: Long,
+    actual val numberOfSignificantValueDigits: Int
 ) : SynchronizedObject() {
     private val phaser = WriterReaderPhaser()
 
@@ -40,6 +40,15 @@ actual class Recorder actual constructor(
     }
 
     actual fun getIntervalHistogram(histogramToRecycle: Histogram?): Histogram = synchronized(this) {
+        histogramToRecycle?.let {
+            validateRecycleHistogram(
+                it,
+                lowestDiscernibleValue,
+                highestTrackableValue,
+                numberOfSignificantValueDigits
+            )
+        }
+
         val target = histogramToRecycle ?: Histogram(
             lowestDiscernibleValue,
             highestTrackableValue,
@@ -58,10 +67,11 @@ actual class Recorder actual constructor(
         // 相位翻转，等待旧桶写入结束
         phaser.flipPhase()
 
-        target.add(inactiveHistogram)
-
-        inactiveHistogram.reset()
-
+        try {
+            target.add(inactiveHistogram)
+        } finally {
+            inactiveHistogram.reset()
+        }
         return target
     }
 

@@ -1,14 +1,10 @@
 package io.github.dsqrwym.hdrhistogram
 
 actual class Recorder actual constructor(
-    lowestDiscernibleValue: Long,
-    highestTrackableValue: Long,
-    numberOfSignificantValueDigits: Int
+    actual val lowestDiscernibleValue: Long,
+    actual val highestTrackableValue: Long,
+    actual val numberOfSignificantValueDigits: Int
 ) {
-    private val lowestDiscernibleValueInternal = lowestDiscernibleValue
-    private val highestTrackableValueInternal = highestTrackableValue
-    private val numberOfSignificantValueDigitsInternal = numberOfSignificantValueDigits
-
     private var activeHistogram =
         Histogram(lowestDiscernibleValue, highestTrackableValue, numberOfSignificantValueDigits)
     private var inactiveHistogram =
@@ -26,10 +22,19 @@ actual class Recorder actual constructor(
     }
 
     actual fun getIntervalHistogram(histogramToRecycle: Histogram?): Histogram {
+        histogramToRecycle?.let {
+            validateRecycleHistogram(
+                it,
+                lowestDiscernibleValue,
+                highestTrackableValue,
+                numberOfSignificantValueDigits
+            )
+        }
+
         val target = histogramToRecycle ?: Histogram(
-            lowestDiscernibleValueInternal,
-            highestTrackableValueInternal,
-            numberOfSignificantValueDigitsInternal
+            lowestDiscernibleValue,
+            highestTrackableValue,
+            numberOfSignificantValueDigits
         )
         target.reset()
 
@@ -37,8 +42,12 @@ actual class Recorder actual constructor(
         inactiveHistogram = activeHistogram
         activeHistogram = temp
 
-        target.add(inactiveHistogram)
-        inactiveHistogram.reset()
+        try {
+            target.add(inactiveHistogram)
+        }
+        finally {
+            inactiveHistogram.reset()
+        }
 
         return target
     }
