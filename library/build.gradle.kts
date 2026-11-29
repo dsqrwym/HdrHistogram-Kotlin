@@ -29,6 +29,10 @@ kotlin {
     }
 
     jvm {
+        compilerOptions {
+            // Thread.onSpinWait() requires Java 9, and 11 is the closest LTS to it
+            jvmTarget = JvmTarget.JVM_11
+        }
         compilations.create("benchmark") {
             associateWith(this@jvm.compilations.getByName("main"))
             defaultSourceSet {
@@ -44,6 +48,7 @@ kotlin {
 
     android {
         namespace = "io.github.dsqrwym.library.hdrhistogram"
+        //noinspection GradleDependency
         compileSdk = libs.versions.android.compileSdk.get().toInt()
         minSdk = libs.versions.android.minSdk.get().toInt()
 
@@ -62,7 +67,7 @@ kotlin {
     linuxX64 {
         compilations.getByName("main") {
             cinterops {
-                val relax by creating {
+                create("relax") {
                     defFile(project.file("src/linuxX64Main/cinterop/relax.def"))
                 }
             }
@@ -88,9 +93,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             // Core buffer library
-            implementation(libs.buffer)
-            implementation(libs.kotlinx.benchmark.runtime)
-            implementation(libs.atomicfu)
+            //implementation(libs.buffer)
         }
 
         commonTest.dependencies {
@@ -101,6 +104,9 @@ kotlin {
 
         val concurrentMain by creating {
             dependsOn(commonMain.get())
+            dependencies {
+                implementation(libs.atomicfu)
+            }
         }
 
         val singleThreadMain by creating {

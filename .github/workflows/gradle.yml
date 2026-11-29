@@ -46,6 +46,13 @@ jobs:
       with:
         java-version: '21'
         distribution: 'temurin'
+    # 只有 Android host test 需要 Android SDK，避免拖慢其它 target
+    - name: Set up Android SDK
+      if: matrix.target == 'testAndroidHostTest'
+      uses: android-actions/setup-android@v3
+    - name: Install Android SDK Platform 33
+      if: matrix.target == 'testAndroidHostTest'
+      run: sdkmanager "platforms;android-33"
     - name: Make gradlew executable
       run: chmod +x ./gradlew
     - name: Build with Gradle

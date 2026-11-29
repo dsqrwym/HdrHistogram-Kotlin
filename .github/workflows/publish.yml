@@ -14,6 +14,11 @@ jobs:
         with:
           distribution: 'zulu'
           java-version: 21
+      # 发布时需构建 Android AAR，依赖 compileSdk 对应的 platform
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install Android SDK Platform 33
+        run: sdkmanager "platforms;android-33"
       - name: Make gradlew executable
         run: chmod +x ./gradlew
       - name: Publish to MavenCentral

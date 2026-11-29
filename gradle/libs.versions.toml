@@ -1,11 +1,12 @@
 [versions]
-agp = "9.1.1"
+agp = "9.3.3"
 atomicfu = "0.33.0"
-buffer = "6.30.8"
+buffer = "6.31.0"
 hdrhistogramVersion = "2.2.2"
 kotlin = "2.4.21"
 android-minSdk = "24"
-android-compileSdk = "36"
+#noinspection GradleDependency
+android-compileSdk = "33"
 kotlinxCoroutinesCore = "1.11.0"
 vanniktechMavenPublish = "0.37.0"
 kotlinxBenchmark = "0.5.0"
