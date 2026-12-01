@@ -562,6 +562,98 @@ abstract class HistogramCoreAlg(
     }
 
     /**
+     * Output a textual representation of the histogram's percentile distribution to [appendable],
+     * matching the official `.hgrm` plain-text or CSV format (compatible with the official
+     * HdrHistogram Plotter).
+     *
+     * Value columns are divided by [outputValueUnitScalingRatio] (for example, pass `1_000_000.0`
+     * to print nanosecond samples in milliseconds). Plain-text output includes a 3-line summary
+     * footer (`Mean`, `StdDeviation`, `Max`, `Total count`, `Buckets`, `SubBuckets`); CSV output
+     * omits the footer and writes `Infinity` in the fourth column of the final `100%` row
+     *
+     * **Usage example / 使用示例:**
+     * ```kotlin
+     * val report = histogram.outputPercentileDistribution(
+     *     percentileTicksPerHalfDistance = 5,
+     *     outputValueUnitScalingRatio = 1_000.0, // e.g. ns -> µs
+     * )
+     * println(report)
+     * ```
+     *
+     * 将本直方图的百分位分布按官方 `.hgrm` 文本或 CSV 格式输出到 [appendable]
+     * （可直接导入官方 HdrHistogram Plotter 绘图）
+     *
+     * 所有数值列都会除以 [outputValueUnitScalingRatio]（例如样本单位为纳秒时，传入 `1_000_000.0`
+     * 即可按毫秒输出）。文本格式包含 3 行统计页脚；CSV 格式不含页脚，并在末行 `100%` 的第 4 列输出 `Infinity`
+     *
+     * @param appendable Target buffer or stream to append the formatted output to
+     *        接收格式化输出的目标缓冲区或输出流（如 `StringBuilder`、`Writer`、`PrintStream`）
+     * @param percentileTicksPerHalfDistance Number of reporting ticks per remaining half-distance
+     *        to `100%`. Must be >= 1. Defaults to 5
+     *        每个剩余半程的汇报刻度数，必须 >= 1，默认为 5
+     * @param outputValueUnitScalingRatio Scaling factor by which value columns are divided.
+     *        Must be finite and > 0. Defaults to `1.0`
+     *        数值缩放除数，必须为有限正数，默认为 `1.0`
+     * @param useCsvFormat If `true`, emit CSV format instead of aligned plain text. Defaults to `false`
+     *        为 `true` 时输出 CSV 格式，否则输出对齐文本格式，默认为 `false`
+     * @throws IllegalArgumentException if [percentileTicksPerHalfDistance] < 1 or
+     *         [outputValueUnitScalingRatio] is not finite and > 0
+     *         如果参数非法则抛出异常
+     */
+    fun outputPercentileDistribution(
+        appendable: Appendable,
+        percentileTicksPerHalfDistance: Int = 5,
+        outputValueUnitScalingRatio: Double = 1.0,
+        useCsvFormat: Boolean = false,
+    ) {
+        appendPercentileDistribution(
+            histogram = this,
+            appendable = appendable,
+            percentileTicksPerHalfDistance = percentileTicksPerHalfDistance,
+            outputValueUnitScalingRatio = outputValueUnitScalingRatio,
+            useCsvFormat = useCsvFormat,
+        )
+    }
+
+    /**
+     * Format this histogram's percentile distribution as a [String] in the official `.hgrm`
+     * plain-text or CSV format
+     *
+     * Convenience overload of [outputPercentileDistribution] that writes into a [StringBuilder]
+     * and returns the resulting string
+     *
+     * 将本直方图的百分位分布格式化为官方 `.hgrm` 文本或 CSV [String] 返回
+     *
+     * [outputPercentileDistribution] 的便捷重载，内部写入 [StringBuilder] 并返回结果字符串
+     *
+     * @param percentileTicksPerHalfDistance Number of reporting ticks per remaining half-distance
+     *        to `100%`. Must be >= 1. Defaults to 5
+     *        每个剩余半程的汇报刻度数，必须 >= 1，默认为 5
+     * @param outputValueUnitScalingRatio Scaling factor by which value columns are divided
+     *        Must be finite and > 0. Defaults to `1.0`
+     *        数值缩放除数，必须为有限正数，默认为 `1.0`
+     * @param useCsvFormat If `true`, emit CSV format instead of aligned plain text. Defaults to `false`
+     *        为 `true` 时输出 CSV 格式，否则输出对齐文本格式，默认为 `false`
+     * @return The formatted `.hgrm` report string
+     *         格式化后的 `.hgrm` 报告字符串
+     * @throws IllegalArgumentException if [percentileTicksPerHalfDistance] < 1 or
+     *         [outputValueUnitScalingRatio] is not finite and > 0
+     *         如果参数非法则抛出异常
+     */
+    fun outputPercentileDistribution(
+        percentileTicksPerHalfDistance: Int = 5,
+        outputValueUnitScalingRatio: Double = 1.0,
+        useCsvFormat: Boolean = false,
+    ): String = buildString {
+        outputPercentileDistribution(
+            appendable = this,
+            percentileTicksPerHalfDistance = percentileTicksPerHalfDistance,
+            outputValueUnitScalingRatio = outputValueUnitScalingRatio,
+            useCsvFormat = useCsvFormat,
+        )
+    }
+
+    /**
      * A human-readable summary: layout, total count, min/max, mean and p50/p99/p99.9.
      *
      * This is not the official Java `toString()` format. It is intended
