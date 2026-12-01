@@ -2,6 +2,7 @@
 
 package io.github.dsqrwym.hdrhistogram
 
+import io.github.dsqrwym.hdrhistogram.iterators.*
 import kotlin.math.ceil
 import kotlin.math.nextDown
 import kotlin.math.sqrt
@@ -451,6 +452,113 @@ abstract class HistogramCoreAlg(
      */
     inline fun valuesAreEquivalent(value1: Long, value2: Long): Boolean {
         return lowestEquivalentValue(value1) == lowestEquivalentValue(value2)
+    }
+
+    /**
+     * Provide an [Iterable] over all recorded (non-zero) value buckets in this histogram
+     *
+     * Each yielded [HistogramIterationValue] is reused in place across steps; extract fields
+     * inside the loop or call [HistogramIterationValue.copy] if you need to retain values
+     *
+     * 返回遍历本直方图所有非零记录桶的 [Iterable]
+     *
+     * 每次迭代都会原地复用同一个 [HistogramIterationValue] 实例；请在循环内提取字段，
+     * 或调用 [HistogramIterationValue.copy] 保存独立副本
+     *
+     * @return An [Iterable] backed by [RecordedValuesIterator]
+     *         由 [RecordedValuesIterator] 驱动的 [Iterable]
+     * @see RecordedValuesIterator
+     */
+    fun recordedValues(): Iterable<HistogramIterationValue> {
+        return Iterable { RecordedValuesIterator(this) }
+    }
+
+    /**
+     * Provide an [Iterable] over every bucket in the counts array (including zero-count buckets),
+     * from index `0` to `countsArrayLength - 1`
+     *
+     * 返回遍历计数数组全部桶（含零计数桶，从 `0` 到 `countsArrayLength - 1`）的 [Iterable]
+     *
+     * @return An [Iterable] backed by [AllValuesIterator]
+     *         由 [AllValuesIterator] 驱动的 [Iterable]
+     * @see AllValuesIterator
+     */
+    fun allValues(): Iterable<HistogramIterationValue> {
+        return Iterable { AllValuesIterator(this) }
+    }
+
+    /**
+     * Provide an [Iterable] stepping through percentile levels with exponentially increasing
+     * resolution toward `100%`.
+     *
+     * 返回按指数加密百分位刻度（趋近 `100%` 时步长不断减半）遍历的 [Iterable]
+     *
+     * @param percentileTicksPerHalfDistance Number of equal-sized ticks per remaining half-distance
+     *        to `100%`. Must be >= 1. Defaults to 5.
+     *        每个剩余半程的等距刻度数，必须 >= 1，默认为 5
+     * @return An [Iterable] backed by [PercentileIterator].
+     *         由 [PercentileIterator] 驱动的 [Iterable]
+     * @throws IllegalArgumentException if [percentileTicksPerHalfDistance] < 1.
+     *         如果 [percentileTicksPerHalfDistance] < 1 则抛出异常
+     * @see PercentileIterator
+     */
+    fun percentiles(percentileTicksPerHalfDistance: Int = 5): Iterable<HistogramIterationValue> {
+        require(percentileTicksPerHalfDistance >= 1) {
+            "percentileTicksPerHalfDistance must be >= 1, was $percentileTicksPerHalfDistance"
+        }
+        return Iterable { PercentileIterator(this, percentileTicksPerHalfDistance) }
+    }
+
+    /**
+     * Provide an [Iterable] aggregating histogram counts into fixed-width linear buckets of size
+     * [valueUnitsPerBucket].
+     *
+     * 返回按固定线性步长 [valueUnitsPerBucket] 分箱聚合遍历的 [Iterable]
+     *
+     * @param valueUnitsPerBucket The fixed width (in value units) of each linear bucket. Must be > 0.
+     *        每个线性分箱的固定宽度（数值单位），必须 > 0。
+     * @return An [Iterable] backed by [LinearIterator].
+     *         由 [LinearIterator] 驱动的 [Iterable]
+     * @throws IllegalArgumentException if [valueUnitsPerBucket] <= 0.
+     *         如果 [valueUnitsPerBucket] <= 0 则抛出异常
+     * @see LinearIterator
+     */
+    fun linearBucketValues(valueUnitsPerBucket: Long): Iterable<HistogramIterationValue> {
+        require(valueUnitsPerBucket > 0L) {
+            "valueUnitsPerBucket must be > 0, was $valueUnitsPerBucket"
+        }
+        return Iterable { LinearIterator(this, valueUnitsPerBucket) }
+    }
+
+    /**
+     * Provide an [Iterable] aggregating histogram counts into logarithmically growing buckets
+     * starting at [valueUnitsInFirstBucket] and multiplying by [logBase] each step
+     *
+     * 返回从 [valueUnitsInFirstBucket] 起、每步按倍率 [logBase] 指数增长分箱遍历的 [Iterable]
+     *
+     * @param valueUnitsInFirstBucket The width (in value units) of the first bucket. Must be > 0.
+     *        第一个分箱的宽度（数值单位），必须 > 0
+     * @param logBase The multiplier applied to the bucket boundary on each step. Must be finite
+     *        and > 1.0
+     *        每步边界的放大倍率，必须为有限值且 > 1.0
+     * @return An [Iterable] backed by [LogarithmicIterator].
+     *         由 [LogarithmicIterator] 驱动的 [Iterable]
+     * @throws IllegalArgumentException if [valueUnitsInFirstBucket] <= 0 or [logBase] is not finite
+     *         and > 1.0
+     *         如果 [valueUnitsInFirstBucket] <= 0 或 [logBase] 非有限值或 <= 1.0 则抛出异常
+     * @see LogarithmicIterator
+     */
+    fun logarithmicBucketValues(
+        valueUnitsInFirstBucket: Long,
+        logBase: Double,
+    ): Iterable<HistogramIterationValue> {
+        require(valueUnitsInFirstBucket > 0L) {
+            "valueUnitsInFirstBucket must be > 0, was $valueUnitsInFirstBucket"
+        }
+        require(logBase > 1.0 && !logBase.isNaN() && !logBase.isInfinite()) {
+            "logBase must be finite and > 1.0, was $logBase"
+        }
+        return Iterable { LogarithmicIterator(this, valueUnitsInFirstBucket, logBase) }
     }
 
     /**
