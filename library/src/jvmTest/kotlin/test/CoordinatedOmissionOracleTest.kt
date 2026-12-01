@@ -2,6 +2,8 @@ package test
 
 import io.github.dsqrwym.hdrhistogram.AtomicHistogram
 import io.github.dsqrwym.hdrhistogram.Histogram
+import io.github.dsqrwym.hdrhistogram.HistogramCoreAlg
+import io.github.dsqrwym.hdrhistogram.HistogramSnapshot
 import io.github.dsqrwym.hdrhistogram.Recorder
 import kotlin.random.Random
 import kotlin.test.Test
@@ -157,5 +159,161 @@ class CoordinatedOmissionOracleTest {
 
         println("recordValueWithExpectedInterval allocation -- window 1: $firstWindow B, window 2: $secondWindow B")
         assertEquals(0L, secondWindow, "correction path must be allocation free (window 2: $secondWindow B)")
+    }
+
+    private fun <T> assertMatchesOfficial(
+        official: org.HdrHistogram.AbstractHistogram,
+        kt: T,
+        label: String,
+    ) where T : HistogramCoreAlg, T : HistogramSnapshot {
+        assertEquals(official.getTotalCount(), kt.totalCount, "$label: totalCount")
+        assertEquals(official.getMinValue(), kt.minValue, "$label: minValue")
+        assertEquals(official.getMinNonZeroValue(), kt.minNonZeroValue, "$label: minNonZeroValue")
+        assertEquals(official.getMaxValue(), kt.maxValue, "$label: maxValue")
+        assertEquals(official.getMean(), kt.mean, "$label: mean")
+        assertEquals(official.getStdDeviation(), kt.stdDeviation, "$label: stdDeviation")
+
+        for (index in 0 until kt.countsArrayLength) {
+            val value = kt.valueFromIndex(index)
+            assertEquals(
+                official.getCountAtValue(value),
+                kt.countAtIndex(index),
+                "$label: counts[$index] (value=$value)",
+            )
+        }
+    }
+
+    @Test
+    fun testCopyCorrectedMatchesOfficialSlotBySlot() {
+        val kt = Histogram(lowest, highest, digits)
+        val official = org.HdrHistogram.Histogram(lowest, highest, digits)
+        val random = Random(20261201)
+
+        repeat(500) {
+            val value = random.nextLong(1L, highest)
+            val count = random.nextLong(1L, 21L)
+            kt.recordValue(value, count)
+            official.recordValueWithCount(value, count)
+        }
+
+        for (interval in listOf(10_000L, 50_000L, 1_000_000L, 0L, -100L)) {
+            val ktCopy = kt.copyCorrectedForCoordinatedOmission(interval)
+            val officialCopy = official.copyCorrectedForCoordinatedOmission(interval)
+            assertMatchesOfficial(officialCopy, ktCopy, "copyCorrected interval=$interval")
+        }
+    }
+
+    @Test
+    fun testCopyCorrectedOfficialDatasetMatchesOfficial() {
+        val kt = Histogram(1L, 3_600_000_000L, digits)
+        val official = org.HdrHistogram.Histogram(1L, 3_600_000_000L, digits)
+
+        kt.recordValue(1_000L, 10_000L)
+        kt.recordValue(100_000_000L, 1L)
+        official.recordValueWithCount(1_000L, 10_000L)
+        official.recordValueWithCount(100_000_000L, 1L)
+
+        val ktCorrected = kt.copyCorrectedForCoordinatedOmission(10_000L)
+        val officialCorrected = official.copyCorrectedForCoordinatedOmission(10_000L)
+        assertMatchesOfficial(officialCorrected, ktCorrected, "official dataset copyCorrected")
+    }
+
+    @Test
+    fun testCopyIntoAndAddWhileCorrectingSameAndCrossLayoutMatchOfficial() {
+        val layouts = listOf(3 to 3, 1 to 3, 3 to 2)
+        val bound = 1_000_000L
+
+        for ((srcDigits, dstDigits) in layouts) {
+            val srcKt = Histogram(1L, bound, srcDigits)
+            val srcOfficial = org.HdrHistogram.Histogram(1L, bound, srcDigits)
+            val rng = Random(srcDigits * 31 + dstDigits)
+
+            repeat(200) {
+                val value = rng.nextLong(1L, 500_000L)
+                val count = rng.nextLong(1L, 10L)
+                srcKt.recordValue(value, count)
+                srcOfficial.recordValueWithCount(value, count)
+            }
+
+            for (interval in listOf(5_000L, 0L)) {
+                val intoKt = Histogram(1L, bound, dstDigits).apply { recordValue(12_345L, 4L) }
+                val intoOfficial = org.HdrHistogram.Histogram(1L, bound, dstDigits).apply {
+                    recordValueWithCount(12_345L, 4L)
+                }
+                srcKt.copyIntoCorrectedForCoordinatedOmission(intoKt, interval)
+                srcOfficial.copyIntoCorrectedForCoordinatedOmission(intoOfficial, interval)
+                assertMatchesOfficial(
+                    intoOfficial,
+                    intoKt,
+                    "copyInto src=$srcDigits dst=$dstDigits interval=$interval",
+                )
+
+                val addKt = Histogram(1L, bound, dstDigits).apply { recordValue(12_345L, 4L) }
+                val addOfficial = org.HdrHistogram.Histogram(1L, bound, dstDigits).apply {
+                    recordValueWithCount(12_345L, 4L)
+                }
+                addKt.addWhileCorrectingForCoordinatedOmission(srcKt, interval)
+                addOfficial.addWhileCorrectingForCoordinatedOmission(srcOfficial, interval)
+                assertMatchesOfficial(
+                    addOfficial,
+                    addKt,
+                    "addWhileCorrecting src=$srcDigits dst=$dstDigits interval=$interval",
+                )
+            }
+        }
+    }
+
+    @Test
+    fun testAtomicHistogramPostHocMatchesOfficial() {
+        val kt = AtomicHistogram(lowest, highest, digits)
+        val official = org.HdrHistogram.AtomicHistogram(lowest, highest, digits)
+        val rng = Random(777)
+
+        repeat(200) {
+            val value = rng.nextLong(1L, highest)
+            val count = rng.nextLong(1L, 8L)
+            kt.recordValue(value, count)
+            official.recordValueWithCount(value, count)
+        }
+
+        val interval = 50_000L
+        assertMatchesOfficial(
+            official.copyCorrectedForCoordinatedOmission(interval),
+            kt.copyCorrectedForCoordinatedOmission(interval),
+            "atomic copyCorrected",
+        )
+
+        val intoKt = AtomicHistogram(lowest, highest, digits)
+        val intoOfficial = org.HdrHistogram.AtomicHistogram(lowest, highest, digits)
+        kt.copyIntoCorrectedForCoordinatedOmission(intoKt, interval)
+        official.copyIntoCorrectedForCoordinatedOmission(intoOfficial, interval)
+        assertMatchesOfficial(intoOfficial, intoKt, "atomic copyIntoCorrected")
+
+        val addKt = AtomicHistogram(lowest, highest, digits).apply { recordValue(1_234L, 3L) }
+        val addOfficial = org.HdrHistogram.AtomicHistogram(lowest, highest, digits).apply {
+            recordValueWithCount(1_234L, 3L)
+        }
+        addKt.addWhileCorrectingForCoordinatedOmission(kt, interval)
+        addOfficial.addWhileCorrectingForCoordinatedOmission(official, interval)
+        assertMatchesOfficial(addOfficial, addKt, "atomic addWhileCorrecting")
+    }
+
+    @Test
+    fun testCoarseLowestDiscernibleValuePostHocMatchesOfficialCounts() {
+        val coarseLowest = 1_000L
+        val kt = Histogram(coarseLowest, highest, digits)
+        val official = org.HdrHistogram.Histogram(coarseLowest, highest, digits)
+        val rng = Random(888)
+
+        repeat(300) {
+            val value = rng.nextLong(coarseLowest, highest)
+            val count = rng.nextLong(1L, 5L)
+            kt.recordValue(value, count)
+            official.recordValueWithCount(value, count)
+        }
+
+        val ktCorrected = kt.copyCorrectedForCoordinatedOmission(50_000L)
+        val officialCorrected = official.copyCorrectedForCoordinatedOmission(50_000L)
+        assertMatchesOfficial(officialCorrected, ktCorrected, "coarse lowest postHoc")
     }
 }

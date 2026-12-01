@@ -1,9 +1,13 @@
 package test
 
+import io.github.dsqrwym.hdrhistogram.AtomicHistogram
 import io.github.dsqrwym.hdrhistogram.Histogram
+import io.github.dsqrwym.hdrhistogram.HistogramCoreAlg
 import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotSame
 
 /**
  * 协调遗漏校正的语义测试（跨平台，JVM / JS / WasmJS 全跑）。
@@ -154,5 +158,197 @@ class CoordinatedOmissionTest {
 
         assertEquals(expectedMean, histogram.mean, expectedMean * 0.001)
         assertEquals(expectedStdDev, histogram.stdDeviation, expectedStdDev * 0.001)
+    }
+
+    @Test
+    fun testCopyCorrectedBasicAndOriginalUntouched() {
+        val original = newHistogram()
+        original.recordValue(10L, 3L)
+        original.recordValue(100L, 2L)
+
+        val corrected = original.copyCorrectedForCoordinatedOmission(30L)
+
+        assertNotSame(original, corrected)
+        assertEquals(5L, original.totalCount)
+        assertEquals(0L, original.countAtValue(70L))
+        assertEquals(0L, original.countAtValue(40L))
+
+        assertEquals(9L, corrected.totalCount)
+        assertEquals(2L, corrected.countAtValue(100L))
+        assertEquals(2L, corrected.countAtValue(70L))
+        assertEquals(2L, corrected.countAtValue(40L))
+        assertEquals(3L, corrected.countAtValue(10L))
+    }
+
+    @Test
+    fun testPostHocUsesBucketUpperBoundValueIteratedTo() {
+        val histogram = Histogram(1L, 10_000L, 2)
+        histogram.recordValue(1_024L)
+        assertEquals(1_031L, histogram.highestEquivalentValue(1_024L))
+
+        val corrected = histogram.copyCorrectedForCoordinatedOmission(515L)
+
+        assertEquals(2L, corrected.totalCount)
+        assertEquals(1L, corrected.countAtValue(1_031L))
+        assertEquals(1L, corrected.countAtValue(516L))
+    }
+
+    @Test
+    fun testPostHocNonPositiveIntervalDisablesBackfill() {
+        val source = newHistogram()
+        source.recordValue(100L, 2L)
+
+        assertEquals(2L, source.copyCorrectedForCoordinatedOmission(0L).totalCount)
+        assertEquals(2L, source.copyCorrectedForCoordinatedOmission(-10L).totalCount)
+
+        val coarse = Histogram(1L, 10_000L, 1)
+        coarse.recordValue(1_024L)
+        val upperBound = coarse.highestEquivalentValue(1_024L)
+        val lowerBound = coarse.lowestEquivalentValue(1_024L)
+        check(upperBound > lowerBound)
+
+        val fine = Histogram(1L, 10_000L, 3)
+        fine.addWhileCorrectingForCoordinatedOmission(coarse, 0L)
+
+        assertEquals(1L, fine.totalCount)
+        assertEquals(1L, fine.countAtValue(upperBound))
+        assertEquals(0L, fine.countAtValue(lowerBound))
+    }
+
+    @Test
+    fun testCopyIntoCorrectedOverwritesTargetAndWorksAcrossLayouts() {
+        val target = Histogram(1L, 100_000_000L, 3)
+        target.recordValue(50_000L, 4L)
+
+        val source = Histogram(1L, 100_000L, 2)
+        source.recordValue(100L, 2L)
+
+        source.copyIntoCorrectedForCoordinatedOmission(target, 30L)
+
+        assertEquals(6L, target.totalCount)
+        assertEquals(0L, target.countAtValue(50_000L))
+        assertEquals(2L, target.countAtValue(100L))
+        assertEquals(2L, target.countAtValue(70L))
+        assertEquals(2L, target.countAtValue(40L))
+    }
+
+    @Test
+    fun testAddWhileCorrectingAccumulatesIntoExistingTarget() {
+        val target = newHistogram()
+        target.recordValue(10L, 5L)
+
+        val other = newHistogram()
+        other.recordValue(100L, 2L)
+
+        target.addWhileCorrectingForCoordinatedOmission(other, 30L)
+
+        assertEquals(11L, target.totalCount)
+        assertEquals(5L, target.countAtValue(10L))
+        assertEquals(2L, target.countAtValue(100L))
+        assertEquals(2L, target.countAtValue(70L))
+        assertEquals(2L, target.countAtValue(40L))
+    }
+
+    @Test
+    fun testEmptySourceCorrectionProducesEmptyCopyOrUnchangedTarget() {
+        val emptySource = Histogram(1L, 1_000_000L, 3)
+
+        val copy = emptySource.copyCorrectedForCoordinatedOmission(30L)
+        assertEquals(0L, copy.totalCount)
+        assertEquals(0L, copy.maxValue)
+
+        val smallTarget = Histogram(1L, 1_000L, 3)
+        smallTarget.recordValue(42L, 3L)
+
+        smallTarget.addWhileCorrectingForCoordinatedOmission(emptySource, 30L)
+        assertEquals(3L, smallTarget.totalCount)
+        assertEquals(3L, smallTarget.countAtValue(42L))
+
+        emptySource.copyIntoCorrectedForCoordinatedOmission(smallTarget, 30L)
+        assertEquals(0L, smallTarget.totalCount)
+        assertEquals(0L, smallTarget.countAtValue(42L))
+    }
+
+    @Test
+    fun testSelfAddAndSelfCopyAreRejectedWithoutMutating() {
+        val histogram = newHistogram()
+        histogram.recordValue(100L, 2L)
+
+        assertFailsWith<IllegalArgumentException> {
+            histogram.addWhileCorrectingForCoordinatedOmission(histogram, 30L)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            histogram.copyIntoCorrectedForCoordinatedOmission(histogram, 30L)
+        }
+
+        assertEquals(2L, histogram.totalCount)
+        assertEquals(2L, histogram.countAtValue(100L))
+    }
+
+    @Test
+    fun testOutOfRangeRejectedWithStrongExceptionSafety() {
+        val source = Histogram(1L, 1_000_000L, 3)
+        source.recordValue(100L, 1L)
+        source.recordValue(500_000L, 1L)
+
+        val smallTarget = Histogram(1L, 1_000L, 3)
+        smallTarget.recordValue(42L, 7L)
+
+        assertFailsWith<IllegalArgumentException> {
+            smallTarget.addWhileCorrectingForCoordinatedOmission(source, 30L)
+        }
+        assertEquals(7L, smallTarget.totalCount)
+        assertEquals(7L, smallTarget.countAtValue(42L))
+        assertEquals(42L, smallTarget.maxValue)
+
+        assertFailsWith<IllegalArgumentException> {
+            source.copyIntoCorrectedForCoordinatedOmission(smallTarget, 30L)
+        }
+        assertEquals(7L, smallTarget.totalCount)
+        assertEquals(7L, smallTarget.countAtValue(42L))
+        assertEquals(42L, smallTarget.maxValue)
+    }
+
+    @Test
+    fun testAtomicHistogramPostHocMatchesHistogram() {
+        val single = Histogram(1L, 100_000L, 3)
+        val atomic = AtomicHistogram(1L, 100_000L, 3)
+        single.recordValue(10L, 3L)
+        single.recordValue(1_000L, 2L)
+        atomic.recordValue(10L, 3L)
+        atomic.recordValue(1_000L, 2L)
+
+        val singleCopy = single.copyCorrectedForCoordinatedOmission(250L)
+        val atomicCopy: AtomicHistogram = atomic.copyCorrectedForCoordinatedOmission(250L)
+        assertNotSame(atomic, atomicCopy)
+        assertEquals<HistogramCoreAlg>(singleCopy, atomicCopy)
+
+        val intoSingle = Histogram(1L, 100_000L, 3)
+        val intoAtomic = AtomicHistogram(1L, 100_000L, 3)
+        atomic.copyIntoCorrectedForCoordinatedOmission(intoSingle, 250L)
+        single.copyIntoCorrectedForCoordinatedOmission(intoAtomic, 250L)
+        assertEquals(singleCopy, intoSingle)
+        assertEquals<HistogramCoreAlg>(singleCopy, intoAtomic)
+
+        val accumSingle = Histogram(1L, 100_000L, 3)
+        val accumAtomic = AtomicHistogram(1L, 100_000L, 3)
+        accumSingle.addWhileCorrectingForCoordinatedOmission(atomic, 250L)
+        accumAtomic.addWhileCorrectingForCoordinatedOmission(single, 250L)
+        assertEquals(singleCopy, accumSingle)
+        assertEquals<HistogramCoreAlg>(singleCopy, accumAtomic)
+    }
+
+    @Test
+    fun testSubUnitZeroBucketDoesNotPolluteMinNonZeroOnPostHocCorrection() {
+        val histogram = Histogram(1_000L, 1_000_000L, 3)
+        assertEquals(511L, histogram.unitMagnitudeMask)
+        histogram.recordValue(0L)
+
+        val corrected = histogram.copyCorrectedForCoordinatedOmission(100L)
+
+        assertEquals(5L, corrected.totalCount)
+        assertEquals(0L, corrected.minValue)
+        assertEquals(Long.MAX_VALUE, corrected.minNonZeroValue)
+        assertEquals(511L, corrected.maxValue)
     }
 }

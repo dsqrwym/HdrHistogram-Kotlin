@@ -312,7 +312,7 @@ class Histogram(
      * 调用方必须先通过 [add] 的 highestRecordableValue 校验，保证 value 落在 counts 数组
      * 范围内（否则 countsArrayIndex 会越界）。
      */
-    private fun recordCountUnchecked(value: Long, count: Long) {
+    internal override fun recordCountUnchecked(value: Long, count: Long) {
         val index = countsArrayIndex(value)
         counts[index] += count
         totalCount += count
@@ -345,6 +345,12 @@ class Histogram(
     override fun copy(): Histogram {
         val copy = Histogram(lowestDiscernibleValue, highestTrackableValue, numberOfSignificantValueDigits)
         copyInto(copy)
+        return copy
+    }
+
+    override fun copyCorrectedForCoordinatedOmission(expectedIntervalBetweenValueSamples: Long): Histogram {
+        val copy = Histogram(lowestDiscernibleValue, highestTrackableValue, numberOfSignificantValueDigits)
+        copy.addWhileCorrectingForCoordinatedOmission(this, expectedIntervalBetweenValueSamples)
         return copy
     }
 }

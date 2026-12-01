@@ -408,6 +408,103 @@ abstract class HistogramCoreAlg(
     }
 
     /**
+     * Add the contents of [other] into this histogram while correcting the incoming data forcoordinated omission
+     *
+     * For each recorded (non-zero) bucket in [other], the bucket's upper bound ([HistogramIterationValue.valueIteratedTo])
+     * and count are recorded into this histogram. If that value is larger than [expectedIntervalBetweenValueSamples]
+     * (and the interval is positive), an additional series of decreasingly smaller values stepping down by
+     * [expectedIntervalBetweenValueSamples] (down to one interval) is also recorded with the same count
+     *
+     * **Mutually exclusive with at-recording correction:** Do not apply this method to data
+     * that was already recorded with `recordValueWithExpectedInterval`, as doing so will
+     * double-count the synthetic correction samples.
+     *
+     * [other] must be quiescent for the duration of the call; if its `totalCount` changes
+     * during iteration, [IllegalStateException] is thrown.
+     *
+     * 将 [other] 的内容合并到当前直方图中，同时对传入数据执行协调遗漏事后校正
+     *
+     * 遍历 [other] 的每个非零桶，以其区间上界（[HistogramIterationValue.valueIteratedTo]）
+     * 和该桶计数写入当前直方图；若 [expectedIntervalBetweenValueSamples] > 0 且该值大于间隔，
+     * 则以相同计数按间隔递减补记缺失样本（最小补到一个间隔为止）
+     *
+     * **与录制时校正互斥：** 切勿对已经使用 `recordValueWithExpectedInterval` 录制过的数据
+     * 再次调用本方法，否则会导致重复补点
+     *
+     * 调用期间 [other] 必须处于静止状态；若迭代期间其 `totalCount` 发生变化，将抛出
+     * [IllegalStateException]
+     *
+     * @param other The source histogram to merge and correct. Must not be `this`
+     *        要合并并校正的源直方图。不能是当前实例自身
+     * @param expectedIntervalBetweenValueSamples The expected interval between samples
+     *        Values <= 0 disable backfill correction (only recorded bucket upper bounds are added)
+     *        两次采样之间的期望间隔。<= 0 时不补点（仅按各非零桶上界累加原计数）
+     * @throws IllegalArgumentException if `other === this`, or if [other] contains values
+     *         exceeding this histogram's [highestRecordableValue] (checked before mutating `this`)
+     *         若 `other === this`，或 [other] 包含超出本直方图 [highestRecordableValue] 的值则抛出异常
+     *         （校验发生在修改当前直方图之前，失败不会破坏现有数据）
+     */
+    fun addWhileCorrectingForCoordinatedOmission(
+        other: HistogramCoreAlg,
+        expectedIntervalBetweenValueSamples: Long
+    ) {
+        require(other !== this) {
+            "cannot add a histogram to itself while correcting for coordinated omission"
+        }
+        require(highestRecordableValue >= other.maxValue) {
+            "other histogram includes values that do not fit in this histogram's range"
+        }
+
+        if (other.totalCount == 0L) return
+
+        val iterator = RecordedValuesIterator(other)
+        while (iterator.hasNext()) {
+            val v = iterator.next()
+            val value = v.valueIteratedTo
+            val count = v.countAtValueIteratedTo
+
+            recordCountUnchecked(value, count)
+            forEachCorrectedValue(value, expectedIntervalBetweenValueSamples) { missingValue ->
+                recordCountUnchecked(missingValue, count)
+            }
+        }
+    }
+
+    /**
+     * Copy this histogram into [target] while correcting for coordinated omission, overwriting
+     * [target]'s previous contents
+     *
+     * The target keeps its own layout. Both `target !== this` and target range capacity are
+     * validated before [target] is reset, so a failed call leaves [target] untouched
+     *
+     * 将当前直方图执行协调遗漏事后校正后复制到 [target]，覆盖 [target] 原有内容
+     *
+     * [target] 保留自身布局。`target !== this` 以及目标范围容量校验均在 `target.reset()`
+     * 之前执行，因此校验失败不会清空 [target] 的原有数据
+     *
+     * @param target The destination histogram to overwrite. Must not be `this`.
+     *        要覆盖写入的目标直方图。不能是当前实例自身
+     * @param expectedIntervalBetweenValueSamples The expected interval between samples.
+     *        Values <= 0 disable backfill correction.
+     *        两次采样之间的期望间隔。<= 0 时不补点
+     * @throws IllegalArgumentException if `target === this`, or if this histogram's [maxValue]
+     *         exceeds [target]'s [highestRecordableValue].
+     *         若 `target === this`，或当前直方图的 [maxValue] 超出 [target] 的
+     *         [highestRecordableValue] 则抛出异常
+     */
+    fun copyIntoCorrectedForCoordinatedOmission(
+        target: HistogramCoreAlg,
+        expectedIntervalBetweenValueSamples: Long,
+    ) {
+        require(target !== this) { "cannot copy a histogram into itself" }
+        require(target.highestRecordableValue >= maxValue) {
+            "source histogram includes values that do not fit in target histogram's range"
+        }
+        target.reset()
+        target.addWhileCorrectingForCoordinatedOmission(this, expectedIntervalBetweenValueSamples)
+    }
+
+    /**
      * Check whether two histograms share exactly the same physical layout.
      *
      * Only histograms with the same layout can be merged by summing count slots directly; any
@@ -764,6 +861,32 @@ abstract class HistogramCoreAlg(
     abstract fun reset()
     abstract fun copy(): HistogramCoreAlg
 
+    /**
+     * Create a distinct copy of this histogram, corrected for coordinated omission
+     *
+     * This is a post-recording correction method, mutually exclusive with at-recording
+     * correction (`recordValueWithExpectedInterval`). The original histogram is not modified
+     *
+     * 创建当前直方图的一份独立副本，并对其执行协调遗漏事后校正。
+     *
+     * 本方法为事后校正入口，与录制时校正（`recordValueWithExpectedInterval`）互斥；
+     * 不会修改原直方图。
+     *
+     * @param expectedIntervalBetweenValueSamples The expected interval between samples
+     *        Values <= 0 disable backfill correction
+     *        两次采样之间的期望间隔。<= 0 时不补点
+     * @return A newly allocated histogram containing the corrected distribution
+     *         包含校正后分布的新直方图副本
+     */
+    abstract fun copyCorrectedForCoordinatedOmission(
+        expectedIntervalBetweenValueSamples: Long,
+    ): HistogramCoreAlg
+
+    /**
+     * 内部免上界校验批量写入入口：由子类按自身并发模型 非原子 / 原子实现
+     * 调用方必须先保证 `0 <= value <= highestRecordableValue` 且 `count > 0`
+     */
+    internal abstract fun recordCountUnchecked(value: Long, count: Long)
     private fun oneAtATimeHashStep(hash0: Int, value: Int): Int {
         var h = hash0 + value
         h += (h shl 10)

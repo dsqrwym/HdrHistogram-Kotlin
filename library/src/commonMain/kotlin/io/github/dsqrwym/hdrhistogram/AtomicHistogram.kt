@@ -295,7 +295,7 @@ class AtomicHistogram(
      * 调用方必须先通过 [add] 的 highestRecordableValue 校验，保证 value 落在 counts 数组
      * 范围内（否则 countsArrayIndex 会越界）。
      */
-    private fun recordCountUnchecked(value: Long, count: Long) {
+    override fun recordCountUnchecked(value: Long, count: Long) {
         val index = countsArrayIndex(value)
         counts.addAndFetchAt(index, count)
         totalCountAtomic.addAndFetch(count)
@@ -331,6 +331,22 @@ class AtomicHistogram(
     override fun copy(): AtomicHistogram {
         val copy = AtomicHistogram(lowestDiscernibleValue, highestTrackableValue, numberOfSignificantValueDigits)
         copyInto(copy)
+        return copy
+    }
+
+    /**
+     * Create a distinct copy, corrected for coordinated omission. This is **not** an atomic
+     * snapshot: the source must be quiescent for the duration of the call, otherwise
+     * [IllegalStateException] may be thrown or torn reads may occur.
+     *
+     * 创建一份经过协调遗漏事后校正的独立副本。这**不是**原子快照：调用期间源直方图必须已静止，
+     * 否则可能抛出 [IllegalStateException] 或读到撕裂值
+     */
+    override fun copyCorrectedForCoordinatedOmission(
+        expectedIntervalBetweenValueSamples: Long,
+    ): AtomicHistogram {
+        val copy = AtomicHistogram(lowestDiscernibleValue, highestTrackableValue, numberOfSignificantValueDigits)
+        copy.addWhileCorrectingForCoordinatedOmission(this, expectedIntervalBetweenValueSamples)
         return copy
     }
 }
