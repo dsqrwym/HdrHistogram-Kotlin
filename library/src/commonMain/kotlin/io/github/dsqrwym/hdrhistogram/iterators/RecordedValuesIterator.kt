@@ -47,6 +47,6 @@ class RecordedValuesIterator(histogram: HistogramCoreAlg) : AbstractHistogramIte
     }
 
     override fun reachedIterationLevel(): Boolean {
-        return histogram.countAtIndex(currentIndex) != 0L && visitedIndex != currentIndex
+        return countAtThisValue != 0L && visitedIndex != currentIndex
     }
 }

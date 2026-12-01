@@ -102,7 +102,7 @@ sealed class AbstractHistogramIterator(internal var histogram: HistogramCoreAlg)
     private fun incrementSubBucket() {
         freshSubBucket = true
         currentIndex++
-        currentValueAtIndex = histogram.valueFromIndex(currentIndex)
+        currentValueAtIndex = nextValueAtIndex
         nextValueAtIndex = histogram.valueFromIndex(currentIndex + 1)
     }
 
@@ -142,10 +142,12 @@ sealed class AbstractHistogramIterator(internal var histogram: HistogramCoreAlg)
         while (!exhaustedSubBuckets()) {
             countAtThisValue = histogram.countAtIndex(currentIndex)
 
-            // 第一次进入才需要累加
+            // 第一次进入才需要累加；空槽跳过 highestEquivalentValue 位运算
             if (freshSubBucket) {
-                totalCountToCurrentIndex += countAtThisValue
-                totalValueToCurrentIndex += countAtThisValue * histogram.highestEquivalentValue(currentValueAtIndex)
+                if (countAtThisValue != 0L) {
+                    totalCountToCurrentIndex += countAtThisValue
+                    totalValueToCurrentIndex += countAtThisValue * histogram.highestEquivalentValue(currentValueAtIndex)
+                }
                 freshSubBucket = false
             }
 
