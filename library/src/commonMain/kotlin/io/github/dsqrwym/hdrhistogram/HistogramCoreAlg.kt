@@ -751,6 +751,54 @@ abstract class HistogramCoreAlg(
     }
 
     /**
+     * The worst-case buffer capacity (in bytes) guaranteed to hold the uncompressed V2 encoding
+     * of this histogram (`countsArrayLength * 9 + 40`)
+     * Actual encoded output is typically much smaller due to zero-run (TLZE) and ZigZag-LEB128
+     * variable-length encoding
+     *
+     * 保证能够容纳本直方图 V2 无压缩编码结果的最坏缓冲字节数（`countsArrayLength * 9 + 40`）
+     * 受零行程（TLZE）与 ZigZag-LEB128 变长编码压缩，实际编码后的字节数通常远小于此上限
+     */
+    val neededByteArrayCapacity: Int get() = neededV2Capacity(countsArrayLength)
+
+    /**
+     * Encode this histogram into [target] starting at [offset] using the official uncompressed
+     * HdrHistogram V2 binary format (40-byte big-endian header + TLZE / ZigZag-LEB128-64b9B payload)
+     *
+     * The histogram must be quiescent for the duration of the call.
+     *
+     * 使用官方 HdrHistogram V2 无压缩二进制格式（40 字节大端头 + TLZE / ZigZag-LEB128-64b9B 载荷）
+     * 将本直方图编码写入 [target] 从 [offset] 开始的位置，返回实际写入的总字节数
+     *
+     * 调用期间直方图必须处于静止状态
+     *
+     * @param target Destination byte array to write into.
+     *        接收编码数据的目标字节数组
+     * @param offset Starting index in [target]. Defaults to `0`
+     *        写入 [target] 的起始偏移，默认为 `0`
+     * @return The exact number of bytes written (header + payload)
+     *         实际写入的总字节数（含 40 字节头与载荷）
+     * @throws IllegalArgumentException if [offset] is out of bounds or [target] does not have
+     *         enough remaining capacity for the encoded bytes
+     *         如果 [offset] 越界，或 [target] 剩余空间不足则抛出异常
+     */
+    fun encodeIntoByteArray(target: ByteArray, offset: Int = 0): Int =
+        encodeV2IntoByteArray(this, target, offset)
+
+    /**
+     * Encode this histogram into a newly allocated, exact-sized [ByteArray] using the official
+     * uncompressed HdrHistogram V2 binary format
+     * The histogram must be quiescent for the duration of the call
+     *
+     * 使用官方 HdrHistogram V2 无压缩二进制格式将本直方图编码为一个精确大小的新 [ByteArray]
+     * 调用期间直方图必须处于静止状态
+     *
+     * @return The V2 uncompressed binary representation of this histogram
+     *         本直方图的 V2 无压缩二进制字节数组
+     */
+    fun encodeToByteArray(): ByteArray = encodeV2ToByteArray(this)
+
+    /**
      * A human-readable summary: layout, total count, min/max, mean and p50/p99/p99.9.
      *
      * This is not the official Java `toString()` format. It is intended
@@ -887,6 +935,10 @@ abstract class HistogramCoreAlg(
      * 调用方必须先保证 `0 <= value <= highestRecordableValue` 且 `count > 0`
      */
     internal abstract fun recordCountUnchecked(value: Long, count: Long)
+
+    internal abstract fun setCountAtIndexUnchecked(index: Int, count: Long)
+
+    internal abstract fun finishDecode(totalCount: Long, maxValue: Long, minNonZeroValue: Long)
     private fun oneAtATimeHashStep(hash0: Int, value: Int): Int {
         var h = hash0 + value
         h += (h shl 10)

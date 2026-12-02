@@ -312,7 +312,7 @@ class Histogram(
      * 调用方必须先通过 [add] 的 highestRecordableValue 校验，保证 value 落在 counts 数组
      * 范围内（否则 countsArrayIndex 会越界）。
      */
-    internal override fun recordCountUnchecked(value: Long, count: Long) {
+    override fun recordCountUnchecked(value: Long, count: Long) {
         val index = countsArrayIndex(value)
         counts[index] += count
         totalCount += count
@@ -352,5 +352,57 @@ class Histogram(
         val copy = Histogram(lowestDiscernibleValue, highestTrackableValue, numberOfSignificantValueDigits)
         copy.addWhileCorrectingForCoordinatedOmission(this, expectedIntervalBetweenValueSamples)
         return copy
+    }
+
+    override fun setCountAtIndexUnchecked(index: Int, count: Long) {
+        counts[index] = count
+    }
+
+    override fun finishDecode(totalCount: Long, maxValue: Long, minNonZeroValue: Long) {
+        this.totalCount = totalCount
+        this.maxValueInternal = maxValue
+        this.minNonZeroValueInternal = minNonZeroValue
+    }
+
+    companion object{
+
+        /**
+         * Decode a [Histogram] from an official uncompressed HdrHistogram V2 binary payload
+         * stored in `source[offset until offset + length]`
+         *
+         * The decoded histogram's `highestTrackableValue` will be at least
+         * [minBarForHighestTrackableValue]
+         *
+         * 从 `source[offset until offset + length]` 切片中解码官方无压缩 HdrHistogram V2
+         * 二进制数据并返回新的 [Histogram] 实例
+         *
+         * 解码后直方图的 `highestTrackableValue` 至少为 [minBarForHighestTrackableValue]
+         *
+         * @param source Byte array containing the V2 encoded histogram
+         *        包含 V2 编码数据的字节数组
+         * @param offset Starting index in [source]. Defaults to `0`
+         *        读取起始偏移，默认为 `0`
+         * @param length Number of available bytes starting at [offset]. Defaults to `source.size - offset`
+         *        从 [offset] 起可用的字节长度，默认为 `source.size - offset`
+         * @param minBarForHighestTrackableValue Minimum floor for the decoded histogram's
+         *        `highestTrackableValue`. Defaults to `0L`
+         *        解码后 `highestTrackableValue` 的下限，默认为 `0L`
+         * @throws IllegalArgumentException if the slice, header, cookie, payload length, or
+         *         encoded counts are invalid or unsupported
+         *         若切片范围、头部、魔数、载荷长度或计数数据非法或不受支持则抛出异常
+         */
+        fun decodeFromByteArray(
+            source: ByteArray,
+            offset: Int = 0,
+            length: Int = source.size - offset,
+            minBarForHighestTrackableValue: Long = 0L,
+        ): Histogram = decodeV2FromByteArray(
+            source = source,
+            offset = offset,
+            length = length,
+            minBarForHighestTrackableValue = minBarForHighestTrackableValue,
+        ) { lowest, highest, digits ->
+            Histogram(lowest, highest, digits)
+        }
     }
 }

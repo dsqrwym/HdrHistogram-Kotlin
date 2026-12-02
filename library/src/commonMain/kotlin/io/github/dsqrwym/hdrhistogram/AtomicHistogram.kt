@@ -302,7 +302,7 @@ class AtomicHistogram(
         if (value > maxValueInternal.load()) {
             updateMaxValue(value)
         }
-        if (value < minNonZeroValueInternal.load() && value > unitMagnitudeMask){
+        if (value < minNonZeroValueInternal.load() && value > unitMagnitudeMask) {
             updateMinNonZeroValue(value)
         }
     }
@@ -348,5 +348,39 @@ class AtomicHistogram(
         val copy = AtomicHistogram(lowestDiscernibleValue, highestTrackableValue, numberOfSignificantValueDigits)
         copy.addWhileCorrectingForCoordinatedOmission(this, expectedIntervalBetweenValueSamples)
         return copy
+    }
+
+    override fun setCountAtIndexUnchecked(index: Int, count: Long) {
+        counts.storeAt(index, count)
+    }
+
+    override fun finishDecode(totalCount: Long, maxValue: Long, minNonZeroValue: Long) {
+        totalCountAtomic.store(totalCount)
+        maxValueInternal.store(maxValue)
+        minNonZeroValueInternal.store(minNonZeroValue)
+    }
+
+    companion object {
+        /**
+         * Decode an [AtomicHistogram] from an official uncompressed HdrHistogram V2 binary payload
+         * stored in `source[offset until offset + length]`
+         * The decoded histogram's `highestTrackableValue` will be at least [minBarForHighestTrackableValue]
+         *
+         * 从 `source[offset until offset + length]` 切片中解码官方无压缩 HdrHistogram V2 二进制数据并返回新的 [AtomicHistogram] 实例
+         * 解码后直方图的 `highestTrackableValue` 至少为 [minBarForHighestTrackableValue]
+         */
+        fun decodeFromByteArray(
+            source: ByteArray,
+            offset: Int = 0,
+            length: Int = source.size - offset,
+            minBarForHighestTrackableValue: Long = 0L,
+        ): AtomicHistogram = decodeV2FromByteArray(
+            source = source,
+            offset = offset,
+            length = length,
+            minBarForHighestTrackableValue = minBarForHighestTrackableValue,
+        ) { lowest, highest, digits ->
+            AtomicHistogram(lowest, highest, digits)
+        }
     }
 }
