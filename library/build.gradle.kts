@@ -19,7 +19,7 @@ allOpen {
 }
 
 group = "io.github.dsqrwym"
-version = "0.0.2"
+version = "0.0.9"
 
 kotlin {
     val commonBenchmark by sourceSets.creating {
