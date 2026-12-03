@@ -382,5 +382,44 @@ class AtomicHistogram(
         ) { lowest, highest, digits ->
             AtomicHistogram(lowest, highest, digits)
         }
+
+        /**
+         * Decode an [AtomicHistogram] from an official zlib-compressed HdrHistogram V2 binary payload
+         * stored in `source[offset until offset + length]`
+         * The decoded histogram's `highestTrackableValue` will be at least [minBarForHighestTrackableValue]
+         *
+         * 从 `source[offset until offset + length]` 切片中解码官方 zlib 压缩 HdrHistogram V2 二进制数据并返回新的 [AtomicHistogram] 实例
+         * 解码后直方图的 `highestTrackableValue` 至少为 [minBarForHighestTrackableValue]
+         */
+        fun decodeFromCompressedByteArray(
+            source: ByteArray,
+            offset: Int = 0,
+            length: Int = source.size - offset,
+            minBarForHighestTrackableValue: Long = 0L,
+        ): AtomicHistogram = decodeV2CompressedFromByteArray(
+            source = source,
+            offset = offset,
+            length = length,
+            minBarForHighestTrackableValue = minBarForHighestTrackableValue,
+        ) { lowest, highest, digits ->
+            AtomicHistogram(lowest, highest, digits)
+        }
+
+        /**
+         * Decode an [AtomicHistogram] from a Base64-encoded official zlib-compressed HdrHistogram V2 payload
+         * The decoded histogram's `highestTrackableValue` will be at least [minBarForHighestTrackableValue]
+         *
+         * 从 Base64 编码的官方 zlib 压缩 HdrHistogram V2 字符串解码并返回新的 [AtomicHistogram] 实例
+         * 解码后直方图的 `highestTrackableValue` 至少为 [minBarForHighestTrackableValue]
+         */
+        fun decodeFromCompressedBase64(
+            encoded: String,
+            minBarForHighestTrackableValue: Long = 0L,
+        ): AtomicHistogram = decodeV2CompressedFromBase64(
+            encoded = encoded,
+            minBarForHighestTrackableValue = minBarForHighestTrackableValue,
+        ) { lowest, highest, digits ->
+            AtomicHistogram(lowest, highest, digits)
+        }
     }
 }

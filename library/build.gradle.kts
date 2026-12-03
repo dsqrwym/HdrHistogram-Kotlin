@@ -91,9 +91,11 @@ kotlin {
     }
 
     sourceSets {
-        commonMain.dependencies {
-            // Core buffer library
-            //implementation(libs.buffer)
+        val commonMain by getting {
+            dependencies {
+                // Core buffer library
+                //implementation(libs.buffer)
+            }
         }
 
         commonTest.dependencies {
@@ -103,28 +105,44 @@ kotlin {
         }
 
         val concurrentMain by creating {
-            dependsOn(commonMain.get())
+            dependsOn(commonMain)
             dependencies {
                 implementation(libs.atomicfu)
             }
         }
 
         val singleThreadMain by creating {
-            dependsOn(commonMain.get())
+            dependsOn(commonMain)
         }
 
-        val nativeMain by creating {
+        val kotlinZlibImplMain by creating {
+            dependsOn(commonMain)
+        }
+
+        val linuxMain by creating {
+            dependsOn(concurrentMain)
+            dependsOn(kotlinZlibImplMain)
+        }
+
+        val iosMain by creating {
             dependsOn(concurrentMain)
         }
 
         named("jvmMain") { dependsOn(concurrentMain) }
         named("androidMain") { dependsOn(concurrentMain) }
-        named("iosArm64Main") { dependsOn(nativeMain) }
-        named("iosSimulatorArm64Main") { dependsOn(nativeMain) }
-        named("linuxX64Main") { dependsOn(nativeMain) }
 
-        named("jsMain") { dependsOn(singleThreadMain) }
-        named("wasmJsMain") { dependsOn(singleThreadMain) }
+        named("iosArm64Main") { dependsOn(iosMain) }
+        named("iosSimulatorArm64Main") { dependsOn(iosMain) }
+        named("linuxX64Main") { dependsOn(linuxMain) }
+
+        named("jsMain") {
+            dependsOn(singleThreadMain)
+            dependsOn(kotlinZlibImplMain)
+        }
+        named("wasmJsMain") {
+            dependsOn(singleThreadMain)
+            dependsOn(kotlinZlibImplMain)
+        }
 
         named("jvmTest") {
             dependencies {

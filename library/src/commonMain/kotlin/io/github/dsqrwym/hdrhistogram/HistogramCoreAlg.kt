@@ -799,6 +799,75 @@ abstract class HistogramCoreAlg(
     fun encodeToByteArray(): ByteArray = encodeV2ToByteArray(this)
 
     /**
+     * Encode this histogram into [target] starting at [offset] using the official zlib-compressed
+     * HdrHistogram V2 binary format (8-byte big-endian compressed header + RFC 1950 zlib stream)
+     *
+     * The histogram must be quiescent for the duration of the call
+     *
+     * 使用官方 zlib 压缩 HdrHistogram V2 二进制格式（8 字节大端头 + RFC 1950 zlib 流）
+     * 将本直方图编码写入 [target] 从 [offset] 开始的位置，返回实际写入的总字节数
+     *
+     * 调用期间直方图必须处于静止状态
+     *
+     * @param target Destination byte array to write into.
+     *        接收压缩编码数据的目标字节数组
+     * @param offset Starting index in [target]. Defaults to `0`
+     *        写入 [target] 的起始偏移，默认为 `0`
+     * @param compressionLevel zlib compression level (`-1` for default, or `0..9`). Defaults to `-1`
+     *        zlib 压缩级别（`-1` 为默认，或 `0..9`），默认为 `-1`
+     * @return The exact number of bytes written (8-byte header + compressed payload)
+     *         实际写入的总字节数（含 8 字节头与压缩载荷）
+     * @throws IllegalArgumentException if [offset], [compressionLevel], or remaining [target]
+     *         capacity is invalid
+     *         如果 [offset]、[compressionLevel] 非法或 [target] 剩余空间不足则抛出异常
+     */
+    fun encodeIntoCompressedByteArray(
+        target: ByteArray,
+        offset: Int = 0,
+        compressionLevel: Int = DEFAULT_COMPRESSION_LEVEL,
+    ): Int = encodeV2CompressedIntoByteArray(this, target, offset, compressionLevel)
+
+    /**
+     * Encode this histogram into a newly allocated [ByteArray] using the official zlib-compressed
+     * HdrHistogram V2 binary format
+     *
+     * The histogram must be quiescent for the duration of the call
+     *
+     * 使用官方 zlib 压缩 HdrHistogram V2 二进制格式将本直方图编码为一个新的 [ByteArray]
+     *
+     * 调用期间直方图必须处于静止状态
+     *
+     * @param compressionLevel zlib compression level (`-1` for default, or `0..9`). Defaults to `-1`
+     *        zlib 压缩级别（`-1` 为默认，或 `0..9`），默认为 `-1`
+     * @return The V2 compressed binary representation of this histogram
+     *         本直方图的 V2 压缩二进制字节数组
+     * @throws IllegalArgumentException if [compressionLevel] is not `-1` or in `0..9`
+     *         如果 [compressionLevel] 不为 `-1` 且不在 `0..9` 范围内则抛出异常
+     */
+    fun encodeToCompressedByteArray(compressionLevel: Int = DEFAULT_COMPRESSION_LEVEL): ByteArray =
+        encodeV2CompressedToByteArray(this, compressionLevel)
+
+    /**
+     * Encode this histogram using the official zlib-compressed HdrHistogram V2 binary format
+     * and return it as a Base64-encoded [String] (interoperable with Java `fromString` / `toString` tools)
+     *
+     * The histogram must be quiescent for the duration of the call
+     *
+     * 将本直方图编码为官方 zlib 压缩 HdrHistogram V2 格式并转换为标准 Base64 字符串
+     *
+     * 调用期间直方图必须处于静止状态
+     *
+     * @param compressionLevel zlib compression level (`-1` for default, or `0..9`). Defaults to `-1`
+     *        zlib 压缩级别（`-1` 为默认，或 `0..9`），默认为 `-1`
+     * @return Base64 string of the V2 compressed binary histogram
+     *         V2 压缩二进制直方图的 Base64 字符串
+     * @throws IllegalArgumentException if [compressionLevel] is not `-1` or in `0..9`
+     *         如果 [compressionLevel] 不为 `-1` 且不在 `0..9` 范围内则抛出异常
+     */
+    fun encodeToCompressedBase64(compressionLevel: Int = DEFAULT_COMPRESSION_LEVEL): String =
+        encodeV2CompressedToBase64(this, compressionLevel)
+
+    /**
      * A human-readable summary: layout, total count, min/max, mean and p50/p99/p99.9.
      *
      * This is not the official Java `toString()` format. It is intended

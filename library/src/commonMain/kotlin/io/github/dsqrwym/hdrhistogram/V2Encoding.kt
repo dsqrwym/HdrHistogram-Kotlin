@@ -348,7 +348,7 @@ private inline fun forEachV2EncodedEntry(
 // 官方 Java 端使用 java.nio.ByteBuffer (BIG_ENDIAN) 读写定长头字段；
 // KMP commonMain 直接在 ByteArray 上按大端序编解码，保证全平台无依赖且零分配。
 
-private fun writeIntBE(target: ByteArray, offset: Int, value: Int) {
+internal fun writeIntBE(target: ByteArray, offset: Int, value: Int) {
     target[offset] = (value ushr 24).toByte()
     target[offset + 1] = (value ushr 16).toByte()
     target[offset + 2] = (value ushr 8).toByte()

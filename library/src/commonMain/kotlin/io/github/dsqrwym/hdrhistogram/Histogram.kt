@@ -404,5 +404,72 @@ class Histogram(
         ) { lowest, highest, digits ->
             Histogram(lowest, highest, digits)
         }
+
+        /**
+         * Decode a [Histogram] from an official zlib-compressed HdrHistogram V2 binary payload
+         * stored in `source[offset until offset + length]`
+         *
+         * The decoded histogram's `highestTrackableValue` will be at least
+         * [minBarForHighestTrackableValue]
+         *
+         * 从 `source[offset until offset + length]` 切片中解码官方 zlib 压缩 HdrHistogram V2
+         * 二进制数据并返回新的 [Histogram] 实例
+         *
+         * 解码后直方图的 `highestTrackableValue` 至少为 [minBarForHighestTrackableValue]
+         *
+         * @param source Byte array containing the compressed V2 encoded histogram
+         *        包含 V2 压缩编码数据的字节数组
+         * @param offset Starting index in [source]. Defaults to `0`
+         *        读取起始偏移，默认为 `0`
+         * @param length Number of available bytes starting at [offset]. Defaults to `source.size - offset`
+         *        从 [offset] 起可用的字节长度，默认为 `source.size - offset`
+         * @param minBarForHighestTrackableValue Minimum floor for the decoded histogram's
+         *        `highestTrackableValue`. Defaults to `0L`
+         *        解码后 `highestTrackableValue` 的下限，默认为 `0L`
+         * @throws IllegalArgumentException if the slice, compressed header, zlib stream, or inner
+         *         V2 payload is invalid or exceeds safety limits
+         *         若切片范围、压缩头、zlib 数据流或内部 V2 载荷非法或超出安全上限则抛出异常
+         */
+        fun decodeFromCompressedByteArray(
+            source: ByteArray,
+            offset: Int = 0,
+            length: Int = source.size - offset,
+            minBarForHighestTrackableValue: Long = 0L,
+        ): Histogram = decodeV2CompressedFromByteArray(
+            source = source,
+            offset = offset,
+            length = length,
+            minBarForHighestTrackableValue = minBarForHighestTrackableValue,
+        ) { lowest, highest, digits ->
+            Histogram(lowest, highest, digits)
+        }
+
+        /**
+         * Decode a [Histogram] from a Base64-encoded official zlib-compressed HdrHistogram V2 payload
+         *
+         * The decoded histogram's `highestTrackableValue` will be at least
+         * [minBarForHighestTrackableValue]
+         *
+         * 从 Base64 编码的官方 zlib 压缩 HdrHistogram V2 字符串解码并返回新的 [Histogram] 实例
+         *
+         * 解码后直方图的 `highestTrackableValue` 至少为 [minBarForHighestTrackableValue]
+         *
+         * @param encoded Base64 string encoding a compressed V2 histogram
+         *        编码后的 V2 压缩直方图 Base64 字符串
+         * @param minBarForHighestTrackableValue Minimum floor for the decoded histogram's
+         *        `highestTrackableValue`. Defaults to `0L`
+         *        解码后 `highestTrackableValue` 的下限，默认为 `0L`
+         * @throws IllegalArgumentException if Base64 decoding or compressed V2 decoding fails
+         *         若 Base64 或 V2 压缩数据非法则抛出异常
+         */
+        fun decodeFromCompressedBase64(
+            encoded: String,
+            minBarForHighestTrackableValue: Long = 0L,
+        ): Histogram = decodeV2CompressedFromBase64(
+            encoded = encoded,
+            minBarForHighestTrackableValue = minBarForHighestTrackableValue,
+        ) { lowest, highest, digits ->
+            Histogram(lowest, highest, digits)
+        }
     }
 }
